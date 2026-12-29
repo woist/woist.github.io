@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Arduino Nano Web Flasher</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>Arduino Nano Flasher</h1>
+    <p class="subtitle">ATmega328P · New Bootloader (115200 baud) · Web Serial</p>
+  </header>
+
+  <main>
+    <div id="browser-warning" class="notice" role="alert" hidden>
+      Web Serial is not available in this browser or context. Open this page over HTTPS (or localhost) in Chrome or Edge.
+    </div>
+
+    <section class="panel" aria-labelledby="firmware-heading">
+      <div class="section-head">
+        <h2 id="firmware-heading">Firmware</h2>
+        <button id="refresh-btn" class="button-secondary" type="button">Refresh list</button>
+      </div>
+
+      <div id="firmware-list" class="firmware-list">
+        <p id="firmware-empty" class="muted">Loading firmware list…</p>
+      </div>
+
+      <div class="local-picker">
+        <label for="local-file">Or choose a local .hex file</label>
+        <input id="local-file" type="file" accept=".hex">
+        <p id="local-file-info" class="muted mono" hidden></p>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="flash-heading">
+      <h2 id="flash-heading">Flash</h2>
+
+      <div class="selection-row">
+        <span class="muted">Selected:</span>
+        <span id="selected-name" class="mono">None</span>
+      </div>
+
+      <div class="options-row">
+        <div class="field">
+          <label for="baud-select">Bootloader</label>
+          <select id="baud-select">
+            <option value="115200" selected>New Bootloader — 115200</option>
+            <option value="57600">Old Bootloader — 57600</option>
+          </select>
+        </div>
+
+        <label class="checkbox-field" for="verify-checkbox">
+          <input id="verify-checkbox" type="checkbox" checked>
+          <span>Verify after write</span>
+        </label>
+      </div>
+
+      <div class="action-row">
+        <button id="flash-btn" class="button-primary" type="button" disabled>Connect &amp; Flash</button>
+      </div>
+
+      <div class="progress-block">
+        <div class="progress-head">
+          <label for="flash-progress" id="progress-label">Progress</label>
+          <span id="progress-percent" class="mono muted">0%</span>
+        </div>
+        <progress id="flash-progress" max="100" value="0"></progress>
+      </div>
+
+      <p id="status-message" class="status" role="status" aria-live="polite">Ready.</p>
+
+      <pre id="flash-log" class="log" aria-label="Flashing log" hidden></pre>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <details>
+      <summary>Notes &amp; troubleshooting</summary>
+      <ul>
+        <li>
+          <strong>Exporting firmware:</strong> In Arduino IDE, use
+          <code>Sketch → Export Compiled Binary</code> and pick the standard
+          <code>.ino.hex</code> file (do not use <code>.with_bootloader.hex</code>).
+        </li>
+        <li>
+          <strong>Adding files to this site:</strong> Drop <code>.hex</code> files into the
+          <code>firmware/</code> folder. They appear in the list automatically on refresh.
+        </li>
+        <li>
+          <strong>USB driver &amp; port conflicts:</strong> On Windows, Nano clones with a CH340
+          chip need the CH340 driver if no COM port shows up. Close Arduino Serial Monitor or any
+          other serial app before flashing.
+        </li>
+      </ul>
+    </details>
+  </footer>
+
+  <script>
+    if (window.location.protocol === 'file:') {
+      const warning = document.getElementById('browser-warning');
+      const empty = document.getElementById('firmware-empty');
+      const status = document.getElementById('status-message');
+      if (warning) {
+        warning.textContent =
+          'This page was opened directly via file://. Browsers block ES modules, folder loading, and Web Serial on file://. Double-click start-local.bat (or run a local server / host on GitHub Pages) and open http://localhost:8000.';
+        warning.hidden = false;
+      }
+      if (empty) {
+        empty.textContent =
+          'Cannot load firmware/ from file://. Double-click start-local.bat (or open via http://localhost or GitHub Pages).';
+      }
+      if (status) {
+        status.textContent =
+          'Open via http://localhost or HTTPS (GitHub Pages) to use the flasher.';
+        status.classList.add('is-error');
+      }
+    }
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
