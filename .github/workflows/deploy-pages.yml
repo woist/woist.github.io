@@ -1,0 +1,58 @@
+name: Deploy Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate firmware manifest
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = "firmware";
+            const files = fs.existsSync(dir)
+              ? fs.readdirSync(dir)
+                  .filter((name) => name.toLowerCase().endsWith(".hex") && !name.toLowerCase().endsWith(".with_bootloader.hex") && fs.statSync(path.join(dir, name)).isFile())
+                  .sort((a, b) => a.localeCompare(b))
+                  .map((name) => ({
+                    name,
+                    path: "./firmware/" + encodeURIComponent(name),
+                    size: fs.statSync(path.join(dir, name)).size,
+                  }))
+              : [];
+            fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ files }, null, 2) + "\n");
+            console.log(`Generated firmware/manifest.json with ${files.length} file(s).`);
+          '
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

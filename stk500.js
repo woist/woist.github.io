@@ -7,12 +7,16 @@ const STK_INSYNC = 0x14;
 const CRC_EOP = 0x20;
 
 const STK_GET_SYNC = 0x30;
+const STK_GET_PARAMETER = 0x41;
 const STK_ENTER_PROGMODE = 0x50;
 const STK_LEAVE_PROGMODE = 0x51;
 const STK_LOAD_ADDRESS = 0x55;
 const STK_PROG_PAGE = 0x64;
 const STK_READ_PAGE = 0x74;
 const STK_READ_SIGN = 0x75;
+
+const PARM_SW_MAJOR = 0x81;
+const PARM_SW_MINOR = 0x82;
 
 const MEMTYPE_FLASH = 0x46; // 'F'
 
@@ -158,6 +162,7 @@ class SerialTransport {
   constructor(port) {
     this.port = port;
     this._reader = null;
+    this._writer = null;
     this._readLoopPromise = null;
     this._chunks = [];
     this._headOffset = 0;
@@ -172,6 +177,7 @@ class SerialTransport {
     if (!this.port.readable || !this.port.writable) {
       throw new Error('Serial port is not readable or writable.');
     }
+    this._writer = this.port.writable.getWriter();
     this._reader = this.port.readable.getReader();
     this._readLoopPromise = this._readLoop();
   }
@@ -184,10 +190,8 @@ class SerialTransport {
           break;
         }
         if (value && value.byteLength > 0) {
-          const chunk =
-            value instanceof Uint8Array
-              ? value
-              : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+          // Copy defensively so the browser cannot reuse or mutate queued buffers.
+          const chunk = new Uint8Array(value);
           this._chunks.push(chunk);
           this._available += chunk.byteLength;
           this._fulfillPending();
@@ -258,12 +262,10 @@ class SerialTransport {
   }
 
   async write(data) {
-    const writer = this.port.writable.getWriter();
-    try {
-      await writer.write(data instanceof Uint8Array ? data : new Uint8Array(data));
-    } finally {
-      writer.releaseLock();
+    if (!this._writer) {
+      throw new Error('Serial writer is not open.');
     }
+    await this._writer.write(data instanceof Uint8Array ? data : new Uint8Array(data));
   }
 
   readExact(count, timeoutMs = 1000) {
@@ -318,6 +320,15 @@ class SerialTransport {
       this._readLoopPromise = null;
     }
 
+    if (this._writer) {
+      try {
+        this._writer.releaseLock();
+      } catch {
+        // Ignore release errors during close.
+      }
+      this._writer = null;
+    }
+
     if (this.port && (this.port.readable || this.port.writable)) {
       try {
         await this.port.close();
@@ -363,12 +374,28 @@ export async function flashNano({
   );
 
   progress({ phase: 'connect', current: 0, total: 1 });
+  if (typeof port.getInfo === 'function') {
+    const info = port.getInfo();
+    if (info && (info.usbVendorId != null || info.usbProductId != null)) {
+      const vid =
+        info.usbVendorId != null
+          ? info.usbVendorId.toString(16).toUpperCase().padStart(4, '0')
+          : '????';
+      const pid =
+        info.usbProductId != null
+          ? info.usbProductId.toString(16).toUpperCase().padStart(4, '0')
+          : '????';
+      log(`USB device: VID ${vid} PID ${pid}.`);
+    }
+  }
+
   log(`Opening serial port at ${baudRate} baud...`);
   await port.open({
     baudRate,
     dataBits: 8,
     stopBits: 1,
     parity: 'none',
+    flowControl: 'none',
     bufferSize: 4096,
   });
 
@@ -379,7 +406,7 @@ export async function flashNano({
     await port.setSignals({ dataTerminalReady: false, requestToSend: false });
     await delay(250);
     await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-    await delay(50);
+    await delay(150);
     transport.flush();
   };
 
@@ -391,10 +418,11 @@ export async function flashNano({
 
     progress({ phase: 'sync', current: 0, total: 1 });
     let synced = false;
-    const maxSyncAttempts = 20;
+    const maxSyncAttempts = 25;
+    let lastUnexpected = null;
 
     for (let attempt = 1; attempt <= maxSyncAttempts; attempt += 1) {
-      if (attempt === 10) {
+      if (attempt === 12) {
         log('No response yet, pulsing reset again...');
         await pulseReset();
       }
@@ -403,10 +431,20 @@ export async function flashNano({
       await transport.write(new Uint8Array([STK_GET_SYNC, CRC_EOP]));
 
       try {
-        const resp = await transport.readExact(2, 100);
+        const resp = await transport.readExact(2, 120);
         if (resp[0] === STK_INSYNC && resp[1] === STK_OK) {
-          synced = true;
-          break;
+          // Confirm sync cleanly after dropping any queued duplicate bytes.
+          await delay(20);
+          transport.flush();
+          await transport.write(new Uint8Array([STK_GET_SYNC, CRC_EOP]));
+          const confirm = await transport.readExact(2, 300);
+          if (confirm[0] === STK_INSYNC && confirm[1] === STK_OK) {
+            synced = true;
+            break;
+          }
+          lastUnexpected = Array.from(confirm, hexByte).join(' ');
+        } else {
+          lastUnexpected = Array.from(resp, hexByte).join(' ');
         }
       } catch {
         // Retry sync until the bootloader responds.
@@ -416,12 +454,34 @@ export async function flashNano({
     }
 
     if (!synced) {
+      if (lastUnexpected) {
+        log(`Last unexpected sync bytes: ${lastUnexpected}`);
+      }
       throw new Error(
         `Could not sync with bootloader at ${baudRate} baud. Check the cable, driver, and bootloader setting.`
       );
     }
 
     log('Bootloader synced.');
+
+    const readParameter = async (param, label) => {
+      await transport.write(new Uint8Array([STK_GET_PARAMETER, param, CRC_EOP]));
+      const resp = await transport.readExact(3, 1000);
+      if (resp[0] !== STK_INSYNC || resp[2] !== STK_OK) {
+        const got = Array.from(resp, hexByte).join(' ');
+        log(`Unexpected ${label} response: ${got}`);
+        throw new Error(`Bootloader parameter read failed (${label}, got ${got}).`);
+      }
+      return resp[1];
+    };
+
+    const swMajor = await readParameter(PARM_SW_MAJOR, 'SW major version');
+    const swMinor = await readParameter(PARM_SW_MINOR, 'SW minor version');
+    log(`Bootloader version: ${swMajor}.${swMinor}.`);
+
+    await transport.write(new Uint8Array([STK_ENTER_PROGMODE, CRC_EOP]));
+    assertOk(await transport.readExact(2, 1000), 'Enter programming mode');
+    inProgMode = true;
 
     await transport.write(new Uint8Array([STK_READ_SIGN, CRC_EOP]));
     const signResp = await transport.readExact(5, 1000);
@@ -442,10 +502,6 @@ export async function flashNano({
       );
     }
     log(`Device signature OK: ${sigText} (ATmega328P).`);
-
-    await transport.write(new Uint8Array([STK_ENTER_PROGMODE, CRC_EOP]));
-    assertOk(await transport.readExact(2, 1000), 'Enter programming mode');
-    inProgMode = true;
 
     const loadAddress = async (byteAddress) => {
       const wordAddr = byteAddress >> 1;

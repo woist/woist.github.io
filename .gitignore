@@ -1,0 +1,13 @@
+# Ignore Arduino build artifacts other than flashable .hex files
+firmware/*.ino
+firmware/*.elf
+firmware/*.eep
+firmware/*.bin
+firmware/*.with_bootloader.hex
+
+# Auto-generated on deploy by GitHub Actions
+firmware/manifest.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
