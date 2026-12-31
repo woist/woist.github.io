@@ -10,7 +10,7 @@
 <body>
   <header class="site-header">
     <h1>Arduino Nano Flasher</h1>
-    <p class="subtitle">ATmega328P · New Bootloader (115200 baud) · Web Serial</p>
+    <p class="subtitle">ATmega328P</p>
   </header>
 
   <main>
@@ -78,23 +78,14 @@
 
   <footer class="site-footer">
     <details>
-      <summary>Notes &amp; troubleshooting</summary>
-      <ul>
-        <li>
-          <strong>Exporting firmware:</strong> In Arduino IDE, use
-          <code>Sketch → Export Compiled Binary</code> and pick the standard
-          <code>.ino.hex</code> file (do not use <code>.with_bootloader.hex</code>).
-        </li>
-        <li>
-          <strong>Adding files to this site:</strong> Drop <code>.hex</code> files into the
-          <code>firmware/</code> folder. They appear in the list automatically on refresh.
-        </li>
-        <li>
-          <strong>USB driver &amp; port conflicts:</strong> On Windows, Nano clones with a CH340
-          chip need the CH340 driver if no COM port shows up. Close Arduino Serial Monitor or any
-          other serial app before flashing.
-        </li>
-      </ul>
+      <summary>How to use</summary>
+      <ol>
+        <li>Open this page in Chrome or Edge on a computer.</li>
+        <li>Plug the device into your computer with a USB cable.</li>
+        <li>Pick a file from the Firmware list above (or choose a <code>.hex</code> file from your computer).</li>
+        <li>Click <strong>Connect &amp; Flash</strong>, pick your device in the popup window, and click <strong>Connect</strong>.</li>
+        <li>Wait until it reaches 100% and says <strong>Done</strong>. Do not unplug the device while flashing.</li>
+      </ol>
     </details>
   </footer>
 

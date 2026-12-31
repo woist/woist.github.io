@@ -493,7 +493,8 @@ progress::-moz-progress-bar {
   display: list-item;
 }
 
-.site-footer ul {
+.site-footer ul,
+.site-footer ol {
   margin: 0.5rem 0 0;
   padding-inline-start: 1.25rem;
 }
